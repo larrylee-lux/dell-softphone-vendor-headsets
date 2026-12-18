@@ -5,7 +5,6 @@ import { PartialInputReportEvent } from '../../../types/consumed-headset-events'
 import { checkWebHidSupport } from '../../../utils';
 
 const VENDOR_ID = 0x413c;
-//const PRODUCT_ID = 0xa53a;
 const PRODUCT_IDS = [0xa53a, 0xa53c, 0xa546];
 const HEADSET_USAGE_PAGE = 0x000b;
 const HEADSET_USAGE = 0x0005;
@@ -26,6 +25,7 @@ export default class DellService extends VendorImplementation {
   private isHeld = false;
   private previousMuteButton = false;
   private previousOffHook: boolean = null;
+  private previousRejectButton = false;
 
   vendorName = 'Dell';
 
@@ -51,7 +51,6 @@ export default class DellService extends VendorImplementation {
   deviceLabelMatchesVendor (label: string): boolean {
     const normalized = (label || '').toLowerCase();
     return normalized.includes('wh327') || normalized.includes('dell pro wired headset') ||
-      //normalized.includes('(413c:a53a');
       PRODUCT_IDS.some(productId => normalized.includes(`(413c:${productId.toString(16)}`));
   }
 
@@ -68,7 +67,6 @@ export default class DellService extends VendorImplementation {
           const timeout = setTimeout(() => reject(new Error('Timed out waiting for Dell WH327 WebHID permission')), 30000);
           this.requestWebHidPermissions(async () => {
             try {
-              //await hid.requestDevice({ filters: [{ vendorId: VENDOR_ID, productId: PRODUCT_ID }] });
               await hid.requestDevice({ filters: PRODUCT_IDS.map(productId => ({ vendorId: VENDOR_ID, productId })) });
               const authorizedDevices = await hid.getDevices();
               const selected = authorizedDevices.find((candidate: any) => this.matchesDevice(candidate));
@@ -114,11 +112,11 @@ export default class DellService extends VendorImplementation {
     this.isHeld = false;
     this.previousMuteButton = false;
     this.previousOffHook = null;
+    this.previousRejectButton = false;
     this.changeConnectionStatus({ isConnected: false, isConnecting: false });
   }
 
   private matchesDevice (device: any): boolean {
-    //return device.vendorId === VENDOR_ID && device.productId === PRODUCT_ID &&
     return device.vendorId === VENDOR_ID && PRODUCT_IDS.includes(device.productId) &&
       device.collections?.some((collection: any) => collection.usagePage === HEADSET_USAGE_PAGE && collection.usage === HEADSET_USAGE &&
         collection.inputReports?.some((report: any) => report.reportId === REPORT_ID));
@@ -131,6 +129,7 @@ export default class DellService extends VendorImplementation {
     const value = event.data.getUint8(0);
     const offHook = (value & offHookFlag) !== 0;
     const mutePressed = (value & muteFlag) !== 0;
+    const rejectPressed = (value & (1 << 7)) !== 0;
 
     if (offHook !== this.previousOffHook) {
       if (offHook && this.pendingConversationId) {
@@ -154,6 +153,14 @@ export default class DellService extends VendorImplementation {
       });
     }
     this.previousMuteButton = mutePressed;
+
+    if (rejectPressed && !this.previousRejectButton && this.pendingConversationId) {
+      const conversationId = this.pendingConversationId;
+      this.rejectCall(conversationId);
+      this.deviceRejectedCall({ name: 'Reject', conversationId });
+    }
+    this.previousRejectButton = rejectPressed;
+
   };
 
   private sendStateReport (): Promise<void> {
