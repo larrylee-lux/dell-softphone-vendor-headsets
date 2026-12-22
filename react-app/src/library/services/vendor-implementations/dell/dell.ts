@@ -45,7 +45,7 @@ export default class DellService extends VendorImplementation {
   }
 
   isSupported (): boolean {
-    return !!checkWebHidSupport(this.config, 'dell');
+    return !!checkWebHidSupport(this.config, this.vendorName.toLowerCase());
   }
 
   deviceLabelMatchesVendor (label: string): boolean {
@@ -61,15 +61,22 @@ export default class DellService extends VendorImplementation {
 
     try {
       const hid = (window.navigator as any).hid;
-      let device = (await hid.getDevices()).find((candidate: any) => this.matchesDevice(candidate));
+      const normalizedLabel = (deviceLabel || '').toLowerCase();
+      let device = (await hid.getDevices()).find((candidate: any) => this.matchesDevice(candidate, normalizedLabel));
       if (!device) {
         device = await new Promise<any>((resolve, reject) => {
           const timeout = setTimeout(() => reject(new Error('Timed out waiting for Dell WH327 WebHID permission')), 30000);
           this.requestWebHidPermissions(async () => {
             try {
-              await hid.requestDevice({ filters: PRODUCT_IDS.map(productId => ({ vendorId: VENDOR_ID, productId })) });
+              const productId = this.deductProductId(deviceLabel);
+              await hid.requestDevice({ filters: [{
+                usage: HEADSET_USAGE,
+                usagePage: HEADSET_USAGE_PAGE,
+                vendorId: VENDOR_ID,
+                productId: productId || undefined,
+              }] });
               const authorizedDevices = await hid.getDevices();
-              const selected = authorizedDevices.find((candidate: any) => this.matchesDevice(candidate));
+              const selected = authorizedDevices.find((candidate: any) => this.matchesDevice(candidate, normalizedLabel));
               if (!selected) {
                 throw new Error('Dell WH327 was not selected');
               }
@@ -116,8 +123,9 @@ export default class DellService extends VendorImplementation {
     this.changeConnectionStatus({ isConnected: false, isConnecting: false });
   }
 
-  private matchesDevice (device: any): boolean {
+  private matchesDevice (device: any, normalizedLabel: string): boolean {
     return device.vendorId === VENDOR_ID && PRODUCT_IDS.includes(device.productId) &&
+      !!device.productName && normalizedLabel.includes(device.productName.toLowerCase()) &&
       device.collections?.some((collection: any) => collection.usagePage === HEADSET_USAGE_PAGE && collection.usage === HEADSET_USAGE &&
         collection.inputReports?.some((report: any) => report.reportId === REPORT_ID));
   }

@@ -127,10 +127,54 @@ describe('DellService', () => {
       await grantPermission();
       await connectPromise;
 
-      expect(requestDevice).toHaveBeenCalledWith({ filters: [
-        ...PRODUCT_IDS.map(productId => ({ vendorId: VENDOR_ID, productId })),
-      ] });
+      expect(requestDevice).toHaveBeenCalledWith({ filters: [{
+        usage: 0x0005,
+        usagePage: 0x000b,
+        vendorId: VENDOR_ID,
+        productId: undefined,
+      }] });
       expect(dellService.isConnected).toBe(true);
+    });
+
+    it('uses the product ID from the microphone label in the WebHID filter', async () => {
+      const device = createMockDevice({ productId: PRODUCT_IDS[1] });
+      requestedDevices = [device];
+      const permissionRequested = new Promise<() => Promise<void>>((resolve) => {
+        dellService.once('webHidPermissionRequested', (event: any) => resolve(event.body.callback));
+      });
+
+      const connectPromise = dellService.connect('Dell Headset (413c:a53c)');
+      const grantPermission = await permissionRequested;
+      await grantPermission();
+      await connectPromise;
+
+      expect(requestDevice).toHaveBeenCalledWith({ filters: [{
+        usage: 0x0005,
+        usagePage: 0x000b,
+        vendorId: VENDOR_ID,
+        productId: PRODUCT_IDS[1],
+      }] });
+      expect(dellService.isConnected).toBe(true);
+    });
+
+    it('handles an empty microphone label when requesting WebHID permission', async () => {
+      requestedDevices = [];
+      const permissionRequested = new Promise<() => Promise<void>>((resolve) => {
+        dellService.once('webHidPermissionRequested', (event: any) => resolve(event.body.callback));
+      });
+
+      const connectPromise = dellService.connect(null as any);
+      const grantPermission = await permissionRequested;
+      await grantPermission();
+      await connectPromise;
+
+      expect(requestDevice).toHaveBeenCalledWith({ filters: [{
+        usage: 0x0005,
+        usagePage: 0x000b,
+        vendorId: VENDOR_ID,
+        productId: undefined,
+      }] });
+      expect(dellService.isConnected).toBe(false);
     });
 
     it('does not connect when no device is available after permission is granted', async () => {
