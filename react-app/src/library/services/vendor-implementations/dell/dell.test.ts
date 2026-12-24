@@ -331,6 +331,14 @@ describe('DellService', () => {
       expect(device.sendReport).toHaveBeenLastCalledWith(REPORT_ID, new Uint8Array([0b0001]));
     });
 
+    it('does not call answerCall when the Hook button is pressed without a pending call', () => {
+      const answerCallSpy = jest.spyOn(dellService, 'answerCall');
+
+      device.emitInputReport(0b0001);
+
+      expect(answerCallSpy).not.toHaveBeenCalled();
+    });
+
     it('does not toggle mute when the mute button is pressed without an active call', async () => {
       const muteHandler = jest.fn();
       dellService.on('deviceMuteStatusChanged', muteHandler);
